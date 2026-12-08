@@ -1,40 +1,49 @@
-# CIMA-X is a standalone Tier-1 deployment. Values not listed here use the
-# current chart defaults, including the supported xnat-ingest image version.
-namespace: xnat-ingest
+# Site file for cima-x: AIS-Edge tier-1 (branch tier-1-solution), one machine.
+# Every setting that is not secret. The passwords are in secrets.enc.yaml.
+# Apply a change with:  ./install.sh cima-x
+
+# The name of this site in every log line and alert.
 clusterLabel: cima-x
-topology: onprem
+
+# fresh: install.sh installs k0s here. existing: k0s already runs on this machine.
 installMode: fresh
+
+# The address that the scanners send to.
 nodeIP: "10.86.247.147"
 
-hostAliases:
-  enabled: false
+namespace: xnat-ingest
+topology: onprem
 
-# CIMA-X receives data already de-identified upstream.
 deid:
   engine: none
+  # true = the privacy owner approved the label tags and the recipe.
+  # The install stops while this is false.
   policyReviewed: true
 
 storage:
   storageClass:
     create: true
     name: hostpath-pipeline
+  # The working copies. Keep these folders on ONE disk.
   pipeline:
-    capacity: 1500Gi
     hostPath: /data/ais-edge
+    capacity: 1500Gi
   facilityBackup:
     enabled: false
 
 orthanc:
+  # The AE title that the scanners send to, on port 4242.
   aet: ORTHANC
+  # The login for the Orthanc web API. Keep it on: the API can delete studies.
+  auth:
+    enabled: false
+#    existingSecret: orthanc-credentials
   expose:
     dicom: nodePort
     nodePorts:
       dicom: 30042
       http: 30842
     http: nodePort
-  auth:
-    enabled: true
-    existingSecret: orthanc-credentials
   # CIMA-X transcodes incoming instances to Explicit VR Little Endian.
   ingestTranscoding: "1.2.840.10008.1.2.1"
 
@@ -45,25 +54,31 @@ ingest:
     toProcessLabel: ""
     processedLabel: xnat-sorted
     waitPeriod: 1800
+  assign:
+    # These tag VALUES become the XNAT labels, before the recipe runs.
+    # Do not change them after the first upload.
+    tagMapping:
+      project: AccessionNumber
+      subject: PatientName
+      session: PatientID
+    interval: 30
   fileDrop:
     enabled: true
     interval: 30
     inputGlob: "/data/cima-export/**/*"
     waitPeriod: 1800
-  assign:
-    interval: 30
-    tagMapping:
-      # CIMA-X-specific DICOM-to-XNAT mapping.
-      project: AccessionNumber
-      subject: PatientName
-      session: PatientID
 
 upload:
+  # direct: this machine sends to XNAT itself. The only mode on tier-1.
   mode: direct
   direct:
     existingSecret: xnat-credentials
     loop: 30
     waitPeriod: 15
+    alwaysInclude: all
+    requireManifest: true
+    # Keep true. false accepts any certificate from the XNAT address.
+    verifySsl: true
   reports:
     # Keep report uploads manual: session labels are not unique across projects.
     enabled: false
@@ -84,9 +99,12 @@ observability:
   # Enable after setting the technician recipient and SMTP relay below.
   enabled: false
   stack:
+    # Grafana, Prometheus, Loki and Alertmanager on this machine.
     enabled: false
 
+# What is kept on this machine, and for how long.
 dataPolicy:
+  # off: enabled false. dry run: enabled true, dryRun true. on: enabled true, dryRun false.
   enabled: false
   dryRun: true
   originals:
