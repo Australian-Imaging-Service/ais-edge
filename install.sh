@@ -258,6 +258,20 @@ fi
 # 3 — the chart
 # =============================================================================
 if step "3/3  helm: the pipeline (Orthanc, de-id, group, assign, direct upload)"; then
+    # Helm only installs a subchart's crds/ folder on `helm install`, not on
+    # `helm upgrade`. If the release was first installed before
+    # kube-prometheus-stack was added, the monitoring.coreos.com CRDs are
+    # missing and the upgrade fails with "no matches for kind Prometheus".
+    # So we apply them ourselves. This is safe to run again and again. We use
+    # --server-side because the CRDs are too big for a normal apply.
+    # Skipped when the observability stack is off, since nothing would use them.
+    _kps_tgz="$(ls "${SCRIPT_DIR}"/charts/edge/charts/kube-prometheus-stack-*.tgz 2>/dev/null | head -n1)"
+    if [ -n "$_kps_tgz" ] && { [ "$OBS_STACK" = "True" ] || [ "$OBS_STACK" = "true" ]; }; then
+        info "applying kube-prometheus-stack CRDs"
+        tar -xzOf "$_kps_tgz" --wildcards 'kube-prometheus-stack/charts/crds/crds/*.yaml' \
+            | kubectl apply --server-side --force-conflicts -f -
+    fi
+
     helm upgrade --install "$RELEASE" "${SCRIPT_DIR}/charts/edge" \
         --namespace "$NAMESPACE" --create-namespace \
         -f "$VALUES" \
