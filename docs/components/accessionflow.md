@@ -21,8 +21,10 @@ is the AIS-maintained Python tool that:
    `accessionflow collate orthanc`)
 2. **Assigns** each study an XNAT project/subject/session identity and stages it
    as a structured directory (`assign`, running `accessionflow label xnat`)
-3. **De-identifies** assigned sessions with the site recipe (`deidentify`).
-4. **Uploads** the result to XNAT over HTTPS (`upload`, running
+3. **Annotates** assigned sessions with fields extracted from their metadata
+   (`annotate`, optional, `ingest.annotate.enabled`).
+4. **De-identifies** assigned sessions using the site recipe, or annotated sessions when annotation is enabled (`deidentify`).
+5. **Uploads** the result to XNAT over HTTPS (`upload`, running
    `accessionflow store xnat`).
 
 The default `deid.engine: ingest` renders the deidentify stage. Use it for new
@@ -31,7 +33,7 @@ sites. Review the selected source labels before the recipe runs.
 Historical releases split the old `sort` command into stages; the exact first
 release for every split is not verified (2026-11-10). The 0.20.0 command names
 and chart wrappers below are the current operational contract.
-We run the default stages as four Deployments on the single node, all rendered by
+We run the default stages as four Deployments (six with annotate and package) on the single node, all rendered by
 `charts/edge`:
 - **`accessionflow collate orthanc`** (`<release>-group-orthanc`, `component=group`)
   queries Orthanc study and attachment metadata over REST and hardlinks its
@@ -39,8 +41,14 @@ We run the default stages as four Deployments on the single node, all rendered b
 - **`accessionflow label xnat`** (`<release>-assign`, `component=assign`); reads
   `/data/grouped`, assigns project/subject/session IDs, and collates into
   `/data/assigned`
+- **`accessionflow annotate`** (`<release>-annotate`, `component=annotate`):
+  optional, off by default (`ingest.annotate.enabled`). Reads `/data/assigned`,
+  writes `/data/annotated`, and records each `ingest.annotate.extract` entry
+  (field name -> metadata specifier) as an XNAT session custom variable.
+  `extract` must not be empty. Unresolved specifiers are skipped. Values pass
+  through deidentify unchanged, so extract only values approved for sharing.
 - **`accessionflow deidentify`** (`<release>-deidentify`, `component=deidentify`):
-  enabled by the default `deid.engine: ingest`. Reads `/data/assigned`, writes
+  enabled by the default `deid.engine: ingest`. Reads `/data/assigned` (or`/data/annotated` when annotate is enabled), writes
   `/data/deidentified`, and writes sensitive mappings under `/data/reid`.
   The obsolete `ingest.deidentify.enabled` key is rejected. Supply the site's
   recipes and configure mapping encryption before receiving patient data.
@@ -217,18 +225,19 @@ Everything non-secret is in **one file**, `sites/<site>/values.yaml` (scaffold i
 with `scripts/site-secrets.sh new <name> single`). You never edit
 `charts/edge/values.yaml`: that holds the defaults and the reasoning behind them.
 
-| Where | What |
-|---|---|
-| `ingest.image.{repository,tag}` | which accessionflow build every stage runs |
-| `ingest.logFormat` | `json` — parsed by the alert rules and dashboards, so functional, not cosmetic |
-| `ingest.orthancGroup.{interval,waitPeriod,copyMode,toProcessLabel,processedLabel}` | group-orthanc |
-| `ingest.assign.{interval,copyMode,tagMapping.*}` | assign |
-| `upload.direct.{loop,waitPeriod,alwaysInclude,requireManifest,verifySsl,tempDir,existingSecret}` | upload |
-| `ingest.assign.constantProjectId` | Optional destination for all sessions at a single-project site; it overrides project-tag resolution only |
-| `ingest.deidentify.{specs,specConfigMap,specFiles,reidEncryptKeySecret}` | Recipe source and reid-map encryption. A missing key reference leaves plaintext maps. |
+| Where | What                                                                                                                                                     |
+|---|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ingest.image.{repository,tag}` | which accessionflow build every stage runs                                                                                                               |
+| `ingest.logFormat` | `json` — parsed by the alert rules and dashboards, so functional, not cosmetic                                                                           |
+| `ingest.orthancGroup.{interval,waitPeriod,copyMode,toProcessLabel,processedLabel}` | group-orthanc                                                                                                                                            |
+| `ingest.assign.{interval,copyMode,tagMapping.*}` | assign                                                                                                                                                   |
+| `upload.direct.{loop,waitPeriod,alwaysInclude,requireManifest,verifySsl,tempDir,existingSecret}` | upload                                                                                                                                                   |
+| `ingest.assign.constantProjectId` | Optional destination for all sessions at a single-project site; it overrides project-tag resolution only                                                 |
+| `ingest.annotate.{enabled,interval,extract}` | annotate stage; `extract` is required when enabled                                                                                                       |
+| `ingest.deidentify.{specs,specConfigMap,specFiles,reidEncryptKeySecret}` | Recipe source and reid-map encryption. A missing key reference leaves plaintext maps.                                                                    |
 | Secret `xnat-credentials` (namespace `xnat-ingest`) | `server`, `username`, `password` — SOPS-encrypted in `sites/<site>/secrets.enc.yaml`, applied by `scripts/site-secrets.sh apply <site>` before the chart |
-| `charts/edge/templates/ingest-pipeline.yaml` | the group, assign and deidentify Deployments, plus optional group-fs and package stages; associate is render-blocked |
-| `charts/edge/templates/upload.yaml` | the upload Deployment (the `direct` branch) |
+| `charts/edge/templates/ingest-pipeline.yaml` | the group, assign and deidentify Deployments, plus optional group-fs, annotate and package stages; associate is render-blocked                           |
+| `charts/edge/templates/upload.yaml` | the upload Deployment (the `direct` branch)                                                                                                              |
 
 ### Ingest stage CPU and memory
 

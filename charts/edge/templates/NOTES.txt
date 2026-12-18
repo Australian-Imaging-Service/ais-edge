@@ -51,6 +51,19 @@ DE-IDENTIFICATION
   *** DISABLED. Studies reach XNAT with PHI intact. ***
 {{- end }}
 
+ANNOTATE
+{{- if (eq (include "edge.annotateEnabled" .) "true") }}
+  Enabled. The accessionflow annotate stage runs after assign and before deidentify,
+  and upload reads {{ include "edge.uploadSourceDir" . }} (annotated output). It writes
+  the fields in ingest.annotate.extract to /data/annotated.
+  Metadata fields are extracted from DICOM and written to XNAT session custom
+  variables. These values are NOT de-identified. Review them against the site's
+  data-sharing policy before authorizing export.
+{{- else }}
+  Disabled. No metadata is extracted from DICOM into XNAT session custom
+  variables.
+{{- end }}
+
 UPLOAD
   Mode direct — sessions are uploaded straight to XNAT. No management cluster
   and no staging bucket are involved.
@@ -87,7 +100,7 @@ DATA POLICY  {{ if .Values.dataPolicy.enabled }}{{ if .Values.dataPolicy.dryRun 
     Turn the backup on unless the site keeps its originals somewhere else.
 {{- end }}
   originals   facility backup {{ .Values.dataPolicy.originals.facilityBackup.retain }} | quarantine {{ .Values.dataPolicy.originals.quarantine.retain }} | file drop reclaim {{ .Values.dataPolicy.originals.fileDrop.reclaim }}
-  derived     orthanc {{ .Values.dataPolicy.derived.orthancStorage.reclaim }} (min age {{ .Values.dataPolicy.derived.orthancStorage.minAge }}) | grouped {{ .Values.dataPolicy.derived.grouped.reclaim }} | assigned {{ .Values.dataPolicy.derived.assigned.reclaim }}
+  derived     orthanc {{ .Values.dataPolicy.derived.orthancStorage.reclaim }} (min age {{ .Values.dataPolicy.derived.orthancStorage.minAge }}) | grouped {{ .Values.dataPolicy.derived.grouped.reclaim }} | assigned {{ .Values.dataPolicy.derived.assigned.reclaim }}{{ if eq (include "edge.annotateEnabled" .) "true" }} | annotated {{ .Values.dataPolicy.derived.annotated.reclaim }}{{ end }}
 {{- if eq .Values.dataPolicy.derived.grouped.reclaim "never" }}
 
   NOTE: grouped.reclaim = never. The assign wrapper runs one CLI pass per

@@ -383,6 +383,23 @@ ingest:
     - "git+https://github.com/Australian-Imaging-Service/fileformats-vendor-australianimagingservice.git@v0.1.2#subdirectory=extras"
 EOF
 
+# ANNOTATE ON. Layered after edge-base/edge-upload-direct/edge-datapolicy-on, with or
+# without edge-deid-ingest.yaml. assigned and annotated reclaim are reset to auto so
+# the stage chooses its own words (onAnnotated / onDeidentified / onUploaded).
+cat >"$V/edge-annotate.yaml" <<'EOF'
+dataPolicy:
+  derived:
+    assigned:
+      reclaim: auto
+    annotated:
+      reclaim: auto
+ingest:
+  annotate:
+    enabled: true
+    extract:
+      ci_test_field: CI_TEST_SPECIFIER
+EOF
+
 cat >"$V/edge-cloud.yaml" <<'EOF'
 topology: cloud
 hostAliases:
@@ -878,6 +895,14 @@ printf 'dataPolicy:\n  derived:\n    assigned:\n      reclaim: onAssigned\n' >"$
 printf 'dataPolicy:\n  derived:\n    grouped:\n      reclaim: onUploaded\n      location: /data/custom\n' >"$V/neg-edge-reclaim-onuploaded-on-grouped.yaml"
 printf 'dataPolicy:\n  derived:\n    assigned:\n      location: /data/assigned-x\n' >"$V/neg-edge-reclaim-onuploaded-moved-assigned.yaml"
 
+# annotate on with an empty extract map: the CLI requires --extract (guard from review).
+printf 'ingest:\n  annotate:\n    enabled: true\n    extract: {}\n' >"$V/neg-edge-annotate-empty-extract.yaml"
+# deidentify reads /data/annotated, so assigned onDeidentified can never be satisfied.
+printf 'deid:\n  engine: ingest\ndataPolicy:\n  derived:\n    assigned:\n      reclaim: onDeidentified\ningest:\n  annotate:\n    enabled: true\n    extract: {ci_test_field: CI_TEST_SPECIFIER}\n' >"$V/neg-edge-annotate-assigned-ondeid.yaml"
+printf 'deid:\n  engine: ingest\ndataPolicy:\n  derived:\n    assigned:\n      reclaim: auto\n    annotated:\n      reclaim: onDeidentified\n      minAge: 1d\ningest:\n  annotate:\n    enabled: true\n    extract: {ci_test_field: CI_TEST_SPECIFIER}\n' >"$V/neg-edge-annotate-ondeid-minage.yaml"
+printf 'dataPolicy:\n  derived:\n    assigned:\n      reclaim: auto\n    annotated:\n      reclaim: onDeidentified\ningest:\n  annotate:\n    enabled: true\n    extract: {ci_test_field: CI_TEST_SPECIFIER}\n' >"$V/neg-edge-annotate-ondeid-no-ingest.yaml"
+printf 'deid:\n  engine: ingest\ndataPolicy:\n  derived:\n    assigned:\n      reclaim: auto\n    annotated:\n      reclaim: onUploaded\ningest:\n  annotate:\n    enabled: true\n    extract: {ci_test_field: CI_TEST_SPECIFIER}\n' >"$V/neg-edge-annotate-onuploaded-not-terminal.yaml"
+
 # onUploaded needs a marker that only an s3-uploader writes, and this branch has
 # no s3-uploader. The condition could never come true, so the tree would be kept
 # for ever while the policy read as if it were being cleaned.
@@ -1349,6 +1374,8 @@ edge-stage-resources-keynull	charts/edge	edge-base.yaml edge-upload-direct.yaml 
 edge-direct-tree-minage	charts/edge	edge-base.yaml edge-upload-direct.yaml edge-datapolicy-on.yaml edge-deid-ingest.yaml edge-tree-minage.yaml
 edge-direct-ingest-package	charts/edge	edge-base.yaml edge-upload-direct.yaml edge-datapolicy-on.yaml edge-deid-ingest.yaml edge-deid-ingest-package.yaml
 edge-s3-ingest-package	charts/edge	edge-base.yaml edge-datapolicy-on.yaml edge-deid-ingest.yaml edge-deid-ingest-package.yaml
+edge-annotate-direct	charts/edge	edge-base.yaml edge-upload-direct.yaml edge-datapolicy-on.yaml edge-annotate.yaml
+edge-annotate-ingest	charts/edge	edge-base.yaml edge-upload-direct.yaml edge-datapolicy-on.yaml edge-deid-ingest.yaml edge-annotate.yaml
 edge-obsstack-on	charts/edge	edge-base.yaml edge-obsstack-on.yaml
 edge-reporter-off	charts/edge	edge-base.yaml edge-obsstack-on.yaml edge-reporter-off.yaml
 edge-reclaimer-six-hourly	charts/edge	edge-base.yaml edge-obsstack-on.yaml edge-reclaimer-six-hourly.yaml
@@ -1447,6 +1474,11 @@ neg-edge-reclaim-deid-onuploaded	charts/edge	edge-base.yaml neg-edge-reclaim-dei
 neg-edge-reclaim-deid-onuploaded-package	charts/edge	edge-base.yaml edge-deid-ingest.yaml neg-edge-reclaim-deid-onuploaded-package.yaml	with ingest.package enabled
 neg-edge-reclaim-onpackaged-no-stage	charts/edge	edge-base.yaml edge-deid-ingest.yaml neg-edge-reclaim-onpackaged-no-stage.yaml	but the package stage does not render
 neg-edge-reclaim-onpackaged-minage	charts/edge	edge-base.yaml edge-deid-ingest.yaml edge-deid-ingest-package.yaml neg-edge-reclaim-onpackaged-minage.yaml	is set alongside reclaim=onPackaged
+neg-edge-annotate-empty-extract	charts/edge	edge-base.yaml neg-edge-annotate-empty-extract.yaml	requires at least one ingest.annotate.extract entry
+neg-edge-annotate-assigned-ondeid	charts/edge	edge-base.yaml edge-deid-ingest.yaml neg-edge-annotate-assigned-ondeid.yaml	deidentify reads /data/annotated, not /data/assigned
+neg-edge-annotate-ondeid-minage	charts/edge	edge-base.yaml edge-deid-ingest.yaml neg-edge-annotate-ondeid-minage.yaml	is set alongside reclaim=onDeidentified on the annotated tree
+neg-edge-annotate-ondeid-no-ingest	charts/edge	edge-base.yaml neg-edge-annotate-ondeid-no-ingest.yaml	but deid.engine is not ingest. The deidentify stage does not render
+neg-edge-annotate-onuploaded-not-terminal	charts/edge	edge-base.yaml edge-deid-ingest.yaml neg-edge-annotate-onuploaded-not-terminal.yaml	resolves to onUploaded, but the annotated tree
 neg-edge-deid-no-facilitybackup	charts/edge	edge-base.yaml neg-edge-deid-no-facilitybackup.yaml	dropped at the front door
 neg-edge-deid-lua-tags	charts/edge	edge-base.yaml neg-edge-deid-lua-tags.yaml	still reads project=
 neg-edge-filedrop-reclaim	charts/edge	edge-base.yaml neg-edge-filedrop-reclaim.yaml	that directory is the only copy
