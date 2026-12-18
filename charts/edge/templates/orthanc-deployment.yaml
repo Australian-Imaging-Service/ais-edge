@@ -55,9 +55,9 @@ spec:
             - -c
             - |
               set -e
-              mkdir -p /data/orthanc-storage /data/grouped /data/assigned /data/LOGS /data/tmp
+              mkdir -p /data/orthanc-storage /data/grouped /data/assigned /data/annotated /data/LOGS /data/tmp
               chown -R {{ .Values.orthanc.podSecurityContext.runAsUser }}:{{ .Values.orthanc.podSecurityContext.runAsGroup }} \
-                /data/orthanc-storage /data/grouped /data/assigned /data/LOGS /data/tmp
+                /data/orthanc-storage /data/grouped /data/assigned /data/annotated /data/LOGS /data/tmp
               {{- if .Values.storage.facilityBackup.enabled }}
               # The hook must be able to write originals here before it will
               # remove anything from Orthanc. If this is not writable the hook

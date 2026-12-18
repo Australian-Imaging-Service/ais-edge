@@ -180,7 +180,7 @@ except ImportError:
 # click validates path arguments, so a missing directory would be reported as an
 # argument error and read as a signature break. Create what the charts name.
 for d in ("/w/in", "/w/out", "/w/specs", "/w/reid", "/w/store", "/w/grouped",
-          "/data/incoming", "/data/grouped", "/data/assigned", "/data/deidentified",
+          "/data/incoming", "/data/grouped", "/data/assigned", "/data/annotated", "/data/deidentified",
           "/data/packaged", "/data/reid", "/data/orthanc-storage", "/etc/xnat-ingest/deid-specs"):
     os.makedirs(d, exist_ok=True)
 

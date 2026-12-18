@@ -498,6 +498,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     {{- fail "deid.engine=ingest with dataPolicy.derived.assigned.reclaim=onUploaded. Under this engine the uploader reads /data/deidentified, so the markers it writes describe THAT tree and onUploaded can never be satisfied for /data/assigned — every session's assigned copy would accumulate on the edge disk while the policy read as if it were being cleaned. Use onDeidentified, which lets the deidentify stage retire each session as soon as it has written a complete copy, or never if you intend to keep them." }}
   {{- end }}
 
+  {{- if and (eq (include "edge.annotateEnabled" .) "true") (empty .Values.ingest.annotate.extract) }}
+    {{- fail "ingest.annotate.enabled=true requires at least one ingest.annotate.extract entry. accessionflow annotate requires --extract and exits otherwise." }}
+  {{- end }}
+
   {{- /* EACH STAGE HAS ITS OWN RECLAIM WORDS, AND ANOTHER STAGE'S WORD IS NOT
          HARMLESS. onAssigned asks whether assign produced its output, which is
          true of every assigned session, so on the assigned stage it removed
@@ -505,7 +509,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
          tree the uploader reads. The engine now keeps in both cases, which
          would leave the stage growing while the policy read as if it were
          being cleaned; refusing here makes the mistake an install error. */ -}}
-  {{- $reclaimWords := dict "grouped" (list "never" "onAssigned") "assigned" (list "auto" "never" "onUploaded" "onDeidentified") "annotated" (list "auto" "never" "onUploaded" "onDeidentified") "deidentified" (list "auto" "never" "onUploaded" "onPackaged") "packaged" (list "auto" "never" "onUploaded") "orthancStorage" (list "never" "onGrouped") }}
+  {{- $reclaimWords := dict "grouped" (list "never" "onAssigned") "assigned" (list "auto" "never" "onUploaded" "onDeidentified" "onAnnotated") "annotated" (list "auto" "never" "onUploaded" "onDeidentified") "deidentified" (list "auto" "never" "onUploaded" "onPackaged") "packaged" (list "auto" "never" "onUploaded") "orthancStorage" (list "never" "onGrouped") }}
   {{- range $stage, $allowed := $reclaimWords }}
     {{- $w := index $.Values.dataPolicy.derived $stage "reclaim" | toString }}
     {{- if not (has $w $allowed) }}
@@ -529,6 +533,24 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     {{- $minAge := include "edge.durationSeconds" .Values.dataPolicy.derived.assigned.minAge }}
     {{- if and (ne $minAge "-") (gt (int64 $minAge) 0) }}
       {{- fail (printf "dataPolicy.derived.assigned.minAge=%v is set alongside reclaim=onDeidentified. A recovery window measured on this tree can never elapse under that condition: the deidentify stage deletes each session the moment it has written a complete copy, so there is nothing left for the window to protect. Set minAge to 0, or use onUploaded if you want a window." .Values.dataPolicy.derived.assigned.minAge) }}
+    {{- end }}
+  {{- end }}
+  {{- if eq (include "edge.annotateEnabled" .) "true" }}
+    {{- /* With annotate on, deidentify reads /data/annotated, so it can never retire /data/assigned. */ -}}
+    {{- if eq (include "edge.assignedReclaim" .) "onDeidentified" }}
+      {{- fail "dataPolicy.derived.assigned.reclaim=onDeidentified with ingest.annotate.enabled=true. deidentify reads /data/annotated, not /data/assigned, so nothing would retire the assigned copy and it would grow without bound. Leave reclaim at auto (onAnnotated), or use never." }}
+    {{- end }}
+    {{- if eq (include "edge.annotatedReclaim" .) "onDeidentified" }}
+      {{- if ne (include "edge.deidEngine" .) "ingest" }}
+        {{- fail "dataPolicy.derived.annotated.reclaim=onDeidentified but deid.engine is not ingest. The deidentify stage does not render, so nothing would retire /data/annotated. Use onUploaded or enable the stage." }}
+      {{- end }}
+      {{- $aMin := include "edge.durationSeconds" .Values.dataPolicy.derived.annotated.minAge }}
+      {{- if and (ne $aMin "-") (gt (int64 $aMin) 0) }}
+        {{- fail (printf "dataPolicy.derived.annotated.minAge=%v is set alongside reclaim=onDeidentified on the annotated tree. The deidentify stage deletes each session at handoff, so the window can never elapse. Set minAge to 0, or use onUploaded." .Values.dataPolicy.derived.annotated.minAge) }}
+      {{- end }}
+    {{- end }}
+    {{- if and (eq (include "edge.annotatedReclaim" .) "onUploaded") (ne (clean .Values.dataPolicy.derived.annotated.location) (include "edge.uploadSourceDir" .)) }}
+      {{- fail (printf "dataPolicy.derived.annotated.reclaim resolves to onUploaded, but the annotated tree is %s while the uploader reads %s. Nothing could ever be verified there. Use onDeidentified under deid.engine=ingest, or leave location at /data/annotated." (clean .Values.dataPolicy.derived.annotated.location) (include "edge.uploadSourceDir" .)) }}
     {{- end }}
   {{- end }}
 
@@ -803,7 +825,7 @@ keep a tree it would otherwise retire.
 {{- define "edge.assignedReclaim" -}}
 {{- $v := .Values.dataPolicy.derived.assigned.reclaim -}}
 {{- if ne $v "auto" }}{{ $v }}
-{{- else if eq (include "edge.annotateEnabled" .) "true" }}never
+{{- else if eq (include "edge.annotateEnabled" .) "true" }}onAnnotated
 {{- else if eq (include "edge.deidEngine" .) "ingest" }}onDeidentified
 {{- else }}onUploaded{{ end }}
 {{- end }}

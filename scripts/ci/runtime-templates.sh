@@ -721,6 +721,8 @@ edge-defaults	assign	-
 edge-deid-off	assign	-
 edge-upload-direct	assign	-
 edge-upload-alerts	deidentify	assign
+edge-annotate-direct	annotate	assign
+edge-annotate-ingest	deidentify	annotate
 edge-direct-ingest-reclaim	deidentify	assign
 edge-direct-ingest-package	package	-	deidentify
 edge-s3-ingest-package	package	-	deidentify

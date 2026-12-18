@@ -7,6 +7,8 @@ The ingest pipeline: group -> assign.
     group (fs)      optional second source: a watched directory
     assign          derive project/subject/session and collate into
                     /data/assigned, ready for upload
+    annotate        ingest.annotate.enabled only: /data/assigned -> /data/annotated
+                    (extracts metadata fields into XNAT session custom variables)
     deidentify      deid.engine=ingest only: /data/assigned -> /data/deidentified
     package         deid.engine=ingest only: /data/deidentified ->
                     /data/packaged (zipped series + DICOM sample per scan)
@@ -382,9 +384,12 @@ spec:
         - name: init-assigned-dir
           image: {{ $img }}
           imagePullPolicy: {{ .Values.ingest.image.pullPolicy }}
-          command: ["mkdir", "-p", "--", "/data/assigned"]
+          command: [ "mkdir", "-p", "--", "/data/assigned", "/data/annotated" ]
           volumeMounts:
             {{- include "edge.pipelineVolumeMount" . | nindent 12 }}
+        {{- with .Values.ingest.extraPipPackages }}
+        {{- include "edge.extraPip.initContainer" (dict "root" $ "image" $img) | nindent 8 }}
+        {{- end }}
       containers:
         - name: annotate
           # `extract` maps destination field names to metadata specifiers.
@@ -393,7 +398,11 @@ spec:
           # This stage runs before deidentify, which carries extracted fields
           # through unchanged. Only extract values approved for sharing.
           image: {{ $img }}
+          {{- if eq (include "edge.uploadTreeKey" .) "annotated" }}
+          command: {{- include "edge.lockedStage" (list . "annotate" .Values.ingest.annotate.interval) | nindent 12 }}
+          {{- else }}
           command: {{- include "edge.serialisedStage" (list . "annotate" .Values.ingest.annotate.interval) | nindent 12 }}
+          {{- end }}
           args:
             - "/data/assigned"
             - "/data/annotated"
@@ -402,12 +411,19 @@ spec:
             - {{ $field | quote }}
             - {{ $specifier | quote }}
             {{- end }}
+            {{- if eq (include "edge.assignedReclaim" $) "onAnnotated" }}
+            - "--unlink-source"
+            - "all"
+            {{- end }}
           env:
             {{- include "edge.logEnv" . | nindent 12 }}
+            {{- include "edge.extraPip.env" . | nindent 12 }}
           volumeMounts:
             {{- include "edge.pipelineVolumeMount" . | nindent 12 }}
+            {{- include "edge.extraPip.volumeMount" . | nindent 12 }}
       volumes:
         {{- include "edge.pipelineVolume" . | nindent 8 }}
+        {{- include "edge.extraPip.volume" . | nindent 8 }}
 {{- end }}
 {{- if and (eq (include "edge.deidEngine" .) "ingest") .Values.ingest.deidentify.specs }}
 ---
